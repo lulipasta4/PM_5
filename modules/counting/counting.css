@@ -1,0 +1,21 @@
+/* Module: Shot Counting — CSS riêng của module (chỉ dùng class của module này, hoặc đã giới hạn trong #sc / #scmb) */
+.sct{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.scs{background:var(--surface);width:100%;max-width:720px;border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));max-height:90vh;overflow:auto}
+@media(min-width:600px){.scs{border-radius:22px}}
+.scs h3{margin:0 0 12px}.scs h4{margin:18px 0 8px}.scs textarea{width:100%;margin:6px 0}
+.err{background:color-mix(in srgb,var(--red) 12%,var(--surface));color:var(--red);border-radius:10px;padding:8px 12px;margin:10px 0;font-size:14px;font-weight:600}.err:empty{display:none}
+#sc span.red,#scmb span.red{color:var(--red);font-weight:800}#sc span.ok,#scmb span.ok{color:var(--accent)}
+#uQ,[id^="uB_"]{color:var(--red);font-weight:800}
+.chk{display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14px;flex-wrap:wrap}
+.bc{background:var(--surface);border-radius:18px;box-shadow:var(--sh);padding:14px;margin-bottom:12px}
+.bh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.bc .bt{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;font-size:16px}.bc .bt b{font-size:18px}
+.chs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chp{background:color-mix(in srgb,var(--c) 14%,var(--surface));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-radius:999px;padding:2px 10px;font-size:13px}
+.cnts{display:flex;gap:10px;flex-wrap:wrap}.cn{background:var(--accent);color:var(--on-accent);border-radius:12px;padding:6px 14px;font-size:13px;font-weight:700}.cn b{font-size:17px;margin-left:6px}.cn.mt{background:var(--amber);color:#2b2208}
+.dd{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.dt{margin-bottom:12px}.dt h4{margin:0 0 6px;font-size:16px}.dbr{background:var(--soft);border-radius:12px;padding:8px 12px;margin-bottom:6px}.bn{font-weight:800;margin-bottom:2px}
+.sr{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;padding:2px 0}.sr.z{opacity:.45}.sn{font-size:12.5px;font-weight:800;color:var(--c);min-width:78px}
+.sd{flex-basis:100%;margin:0 0 4px 86px;font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}.sd code{color:var(--ink);font-weight:700}
+.brc{display:inline-flex;gap:3px;align-items:center}
+@media(max-width:480px){.sd{margin-left:0}.sn{min-width:70px}}
+/* Giữ ô chọn/nhãn trong form của module ở kích thước tự nhiên (không bị quy tắc ".add select" của app ép rộng 100%) */
+#scmb .add select{width:auto;height:auto;padding:8px 11px;font-size:15px;border-radius:10px}
+#sc .add label,#scmb .add label{white-space:nowrap}
