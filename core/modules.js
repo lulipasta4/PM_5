@@ -6,7 +6,7 @@
    File này gần như không cần sửa khi thêm chức năng mới.
    ===================================================================== */
 (function(){
-  const loaded=new Set();            /* id các module đã đăng ký thành công */
+  const loaded=new Set(), lastAfter={};            /* id các module đã đăng ký thành công */
 
   function warn(msg){
     console.error("[modules] "+msg);
@@ -32,7 +32,9 @@
         btn.setAttribute("role","tab");btn.setAttribute("aria-selected","false");
         btn.dataset.t=pid;btn.textContent=m.title||m.id;
         btn.onclick=()=>{showTab(pid);if(typeof m.show==="function")m.show()};
-        document.querySelector("nav").appendChild(btn);
+        /* m.after = data-t của tab đứng trước (ví dụ "tasks"); không khai báo thì đặt cuối thanh tab */
+        const ref=m.after&&(lastAfter[m.after]||document.querySelector('nav button[data-t="'+m.after+'"]'));
+        if(ref){ref.after(btn);lastAfter[m.after]=btn}else document.querySelector("nav").appendChild(btn);
         panel.className="panel";panel.id=pid;
         document.querySelector(".wrap").appendChild(panel);
         m.mount(panel);

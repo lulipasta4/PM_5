@@ -26,7 +26,7 @@ pwa8/
 Không cần sửa `index.html`, `core/app.js`, `core/modules.js` hay module khác.
 
 ## Quy tắc của module
-- Gọi `App.register({id, title, mount(panel), render?(), show?()})` ở cuối file.
+- Gọi `App.register({id, title, after?, mount(panel), render?(), show?()})` ở cuối file. `after` là vị trí tab: ví dụ `after:"tasks"` đặt tab ngay bên phải "Theo dự án" (không khai báo thì xếp cuối).
 - Dữ liệu: `const D = App.ns("khoa-rieng", macDinh)`; sửa xong gọi `save()`. Toàn bộ dữ liệu nằm chung một kho nên nút ⚙ Xuất/Nhập sao lưu của app tự động gồm cả module.
 - Đặt tiền tố riêng cho hàm/biến toàn cục (counting dùng `sc...`) để không trùng tên.
 - Có thể dùng sẵn các hàm của app: `$ esc fmt uid ymd addDays save S pname ...`.
