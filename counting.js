@@ -58,7 +58,8 @@ function agg(b){const r={total:b.total,sts:Object.fromEntries(STS.map(s=>[s,0]))
  for(const k in b.items){const tid=k.split("|")[0],t=scT(tid),c=b.items[k];r.tk[tid]=(r.tk[tid]||0)+c.n;
   for(const s of STS)r.sts[s]+=stat(c,s);
   const w=stat(c,"WORK"),f=stat(c,"FINISH");
-  if(t&&t.special==="matte")r.mc+=w+f+stat(c,"OMIT (후)");else r.cnt+=w+f+stat(c,"OMIT (전)")}
+  const n=w+f+stat(c,"OMIT (후)");   /* count của status = WORK + FINISH + OMIT (후); không tính OMIT (전), ON HOLD */
+  if(t&&t.special==="matte")r.mc+=n;else r.cnt+=n}   /* COUNTING = tổng count các task trừ matte; MATTE COUNTING = count của task matte */
  return r}
 /*ENGINE-END*/
 
@@ -108,7 +109,7 @@ const scIb=(ic,lbl,fn,cls)=>`<button class="scib${cls?" "+cls:""}" aria-label="$
 const chip=(key,def,label,cls)=>{const o=isOpen(key,def);return `<button class="scch${cls?" "+cls:""}${o?" on":""}" aria-expanded="${o}" onclick="scTg('${key}',${def})">${label}<i class="chv"></i></button>`};
 
 /* ---- dữ liệu hiển thị ---- */
-const cntOf=(tid,c)=>{const t=scT(tid);return stat(c,"WORK")+stat(c,"FINISH")+stat(c,t&&t.special==="matte"?"OMIT (후)":"OMIT (전)")};
+const cntOf=(tid,c)=>stat(c,"WORK")+stat(c,"FINISH")+stat(c,"OMIT (후)");
 function tasksOf(bid){const by={};Object.keys(R.B[bid].items).forEach(k=>{const[t,br]=k.split("|");(by[t]=by[t]||[]).push([br,R.B[bid].items[k]])});
  const ord=SC.tasks.map(t=>t.id).filter(t=>by[t]);Object.keys(by).forEach(t=>{if(!ord.includes(t))ord.push(t)});
  return ord.map(tid=>{const t=scT(tid);return[tid,by[tid].sort((x,y)=>(t?t.br.findIndex(q=>q.id===x[0]):0)-(t?t.br.findIndex(q=>q.id===y[0]):0))]})}

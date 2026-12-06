@@ -33,3 +33,15 @@ Không cần sửa `index.html`, `core/app.js`, `core/modules.js` hay module kh�
 - Muốn tạm tắt module: đặt `//` trước dòng của nó trong `modules/index.js`. Dữ liệu vẫn được giữ.
 
 Nếu module nạp lỗi, app hiện một dòng cảnh báo đỏ phía trên thanh tab và ghi chi tiết trong Console (F12).
+
+## Quy tắc tính Counting
+- Count của một status = WORK + FINISH + OMIT (후). Không tính OMIT (전) và ON HOLD.
+- COUNTING = tổng count của các task, trừ MATTE. MATTE COUNTING = count của task MATTE (cùng quy tắc status).
+
+## Cài lên điện thoại Android (GitHub Pages)
+1. Đưa toàn bộ nội dung app lên repo GitHub. Nên để `index.html` ở gốc repo (hoặc để nguyên thư mục `pwa8/`, khi đó đường dẫn là `.../ten-repo/pwa8/`).
+2. Repo → Settings → Pages → Source: "Deploy from a branch" → chọn nhánh `main`, thư mục `/ (root)` → Save. Chờ 1–2 phút.
+3. Trên Android, mở Chrome, vào `https://<ten-github>.github.io/<ten-repo>/`.
+4. Bấm menu ⋮ → **Install app** (hoặc **Add to Home screen**) → Install. App xuất hiện ở màn hình chính, mở toàn màn hình và dùng được khi không có mạng.
+
+Mọi đường dẫn trong app là tương đối nên chạy được ở bất kỳ thư mục con nào. Mỗi lần cập nhật code, đổi số phiên bản `V` trong `sw.js` để điện thoại lấy bản mới (mở app 2 lần, hoặc đóng hẳn rồi mở lại).
