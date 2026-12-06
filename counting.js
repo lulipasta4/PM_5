@@ -5,8 +5,15 @@
      engine nội bộ) để không trùng với module khác.
    - Core chỉ cần module gọi App.register(...) ở cuối file.
    ===================================================================== */
-const SC=App.ns("sc",{tasks:[{id:"t_comp",name:"COMP",br:[{id:"b_comp",name:"comp"},{id:"b_rem",name:"remove"}]},{id:"t_matte",name:"MATTE",br:[],special:"matte"},{id:"t_roto",name:"ROTO",br:[]},{id:"t_mm",name:"MM",br:[]}],batches:[],events:[],quarters:[],seq:0});SC.tasks.forEach(t=>{t.br=t.br||[]});SC.batches.forEach(b=>{if(b.pid===undefined)b.pid=""});SC.quarters.forEach(q=>{if(q.locked===undefined)q.locked=false});
-let R,scF={from:"",to:"",pid:"",qsel:[],hist:false,open:{}},U={},scEd=null,an=null;
+const SC=App.ns("sc",{tasks:[{id:"t_comp",name:"COMP",br:[{id:"b_comp",name:"comp"},{id:"b_rem",name:"remove"}]},{id:"t_matte",name:"MATTE",br:[],special:"matte"},{id:"t_roto",name:"ROTO",br:[]},{id:"t_mm",name:"MM",br:[]}],batches:[],events:[],quarters:[],seq:0});SC.tasks.forEach(t=>{t.br=t.br||[]});SC.batches.forEach(b=>{if(b.pid===undefined)b.pid=""});
+/* Migrate quý kiểu cũ (khoảng ngày chung, có cờ locked) sang quý theo dự án: mỗi quý = 1 dự án + danh sách id đợt (bids). Dữ liệu từng đợt/sự kiện không bị đụng tới. */
+(function(){if(SC.quarters.every(q=>Array.isArray(q.bids)))return;const nq=[];
+ SC.quarters.forEach(q=>{if(Array.isArray(q.bids)){nq.push(q);return}
+  const g={};SC.batches.forEach(b=>{if(b.date>=q.start&&b.date<=q.end)(g[b.pid||""]=g[b.pid||""]||[]).push(b.id)});
+  Object.keys(g).forEach(p=>nq.push({id:"q_"+uid(),name:q.name,start:q.start,end:q.end,pid:p,bids:g[p]}))});
+ SC.quarters=nq;save()})();
+SC.cfg=SC.cfg||{};
+let R,scF={view:"project",hist:false,hp:"",open:{}},U={},scEd=null,an=null;
 const SCC={"WORK":"#3E6FB0","FINISH":"#5E8A5A","OMIT (후)":"#C5993E","OMIT (전)":"#8D5C2F","ON HOLD":"#7A8794"};
 /*ENGINE-START*/
 const STS=["WORK","FINISH","OMIT (후)","OMIT (전)","ON HOLD"],OTH=STS.slice(1);
@@ -27,7 +34,7 @@ function replay(evs){
   const b=B[ev.batchId];if(!b)return"Chưa có đợt nhận (ADD) cho ngày này";
   if(ev.type==="chg"){const seen=new Set();let any=false;
    for(const bid in ev.parts){const p=ev.parts[bid];if(!p.n)continue;any=true;const c=b.items[K(ev.tid,bid)];
-    if(!c)return"Task/nhánh chưa có trong đợt nhận";
+    if(!c)return"Pipeline/nhánh chưa có trong đợt nhận";
     if(p.codes.length&&p.codes.length!==p.n)return"Số Shot Code không khớp số lượng ("+cellName(ev.tid,bid)+")";
     if(ev.status==="WORK"&&!p.codes.length)return"WORK: cần Shot Code (không có gì để thay đổi)";
     for(const cd of p.codes){if(seen.has(cd)||dup(ev.batchId,ev.tid,cd))return"Shot Code đã ghi nhận: "+cd;seen.add(cd)}
@@ -44,7 +51,7 @@ function replay(evs){
     if(sh.st===ev.to)return m.code+" đã ở trạng thái "+ev.to;fr.push(sh.st)}
    from[ev.id]=fr;
    ev.moves.forEach(m=>{const sh=b.items[K(m.tid,m.bid)].sh[m.code];sh.hist.push({ev:ev.id,from:sh.st,to:ev.to});sh.st=ev.to;sh.link=ev.link||"";sh.omit=ev.omit||"";sh.note=ev.note||""});return null}
-  if(ev.type==="assign"){const c=b.items[K(ev.tid,ev.bid)];if(!c)return"Task/nhánh chưa có trong đợt nhận";
+  if(ev.type==="assign"){const c=b.items[K(ev.tid,ev.bid)];if(!c)return"Pipeline/nhánh chưa có trong đợt nhận";
    const pool=ev.status==="WORK"?unidW(c):(c.u[ev.status]||0);
    if(!ev.codes.length)return"Chưa có Shot Code";if(ev.codes.length>pool)return"Chỉ còn "+pool+" shot chưa định danh ở "+ev.status;
    for(const cd of ev.codes)if(dup(ev.batchId,ev.tid,cd))return"Shot Code đã ghi nhận: "+cd;
@@ -94,16 +101,14 @@ const bPid=id=>{const b=SC.batches.find(x=>x.id===id);return b?b.pid||"":""};
 const pOpts=(sel,legacy)=>{const A=act().slice();if(sel&&sel!=="_"&&!A.some(p=>p.id===sel)){const p=pById(sel);if(p)A.push(p)}
  return A.map(p=>`<option value="${p.id}"${sel===p.id?" selected":""}>${esc(pname(p))}</option>`).join("")+(legacy?`<option value="_"${sel==="_"?" selected":""}>Chưa gán dự án</option>`:"")};
 const scDefP=()=>{const a=act();return a.some(p=>p.id===SC.lastP)?SC.lastP:(a[0]?a[0].id:"")};
-const pmatch=b=>!scF.pid||(scF.pid==="_"?!b.pid:b.pid===scF.pid);
 const selBt=B=>SC.batches.find(b=>b.date===U.uD&&(b.pid||"")===pv(U.uP||"")&&B[b.id]);
-const qOf=d=>SC.quarters.find(q=>d>=q.start&&d<=q.end);
-const qOver=(s,e,ig)=>SC.quarters.find(q=>q.id!==ig&&s<=q.end&&e>=q.start);
 const isOpen=(k,def)=>scF.open[k]===undefined?def:scF.open[k];
 function scTg(k,def){scF.open[k]=!isOpen(k,def);renderSC()}
 const SCI={plus:'<path d="M12 5v14M5 12h14"/>',ref:'<path d="M20 11a8 8 0 0 0-14.9-3M4 5v3.5h3.5M4 13a8 8 0 0 0 14.9 3M20 19v-3.5h-3.5"/>',
  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',fil:'<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
- pen:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'};
+ pen:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
 const svg=n=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SCI[n]}</svg>`;
 const scIb=(ic,lbl,fn,cls)=>`<button class="scib${cls?" "+cls:""}" aria-label="${lbl}" title="${lbl}" onclick="${fn}">${svg(ic)}</button>`;
 const chip=(key,def,label,cls)=>{const o=isOpen(key,def);return `<button class="scch${cls?" "+cls:""}${o?" on":""}" aria-expanded="${o}" onclick="scTg('${key}',${def})">${label}<i class="chv"></i></button>`};
@@ -113,8 +118,6 @@ const cntOf=(tid,c)=>stat(c,"WORK")+stat(c,"FINISH")+stat(c,"OMIT (후)");
 function tasksOf(bid){const by={};Object.keys(R.B[bid].items).forEach(k=>{const[t,br]=k.split("|");(by[t]=by[t]||[]).push([br,R.B[bid].items[k]])});
  const ord=SC.tasks.map(t=>t.id).filter(t=>by[t]);Object.keys(by).forEach(t=>{if(!ord.includes(t))ord.push(t)});
  return ord.map(tid=>{const t=scT(tid);return[tid,by[tid].sort((x,y)=>(t?t.br.findIndex(q=>q.id===x[0]):0)-(t?t.br.findIndex(q=>q.id===y[0]):0))]})}
-function sumAgg(ids){const a={total:0,sts:Object.fromEntries(STS.map(s=>[s,0])),cnt:0,mc:0,tk:{}};
- ids.forEach(id=>{if(!R.B[id])return;const x=agg(R.B[id]);a.total+=x.total;a.cnt+=x.cnt;a.mc+=x.mc;STS.forEach(s=>a.sts[s]+=x.sts[s]);for(const t in x.tk)a.tk[t]=(a.tk[t]||0)+x.tk[t]});return a}
 /* chi tiết (code / date / link / note) của 1 status trong 1 ô; WORK không có chi tiết */
 function dInfo(c,s){if(s==="WORK")return[];const o=[];
  Object.keys(c.sh).filter(k=>c.sh[k].st===s).forEach(k=>o.push({code:k,omit:c.sh[k].omit,link:c.sh[k].link,note:c.sh[k].note}));
@@ -124,8 +127,6 @@ const dtH=A=>`<div class="scdt">`+A.map(x=>`<div class="scdi">`+(x.code?kv2("cod
 const numH=(key,n,A,red)=>A.length?chip(key,false,n,"num"+(red?" scred":"")):`<b class="scn${red?" scred":""}">${n}</b>`;
 const detOf=(key,A)=>A.length&&isOpen(key,false)?dtH(A):"";
 const brN=(tid,br)=>br==="_"?"(không nhánh)":esc(bName(tid,br));
-const cntH=a=>`<div class="cnts"><span class="cn">COUNTING <b>${a.cnt}</b></span><span class="cn mt">MATTE COUNTING <b>${a.mc}</b></span></div>`;
-const aggH=a=>`<div class="chs">${STS.map(s=>`<span class="chp" style="--c:${SCC[s]}">${s} <b>${a.sts[s]}</b></span>`).join("")}</div>`+cntH(a);
 
 /* Task → status → nhánh → chi tiết */
 function taskH(bid,tid,arr){
@@ -153,50 +154,124 @@ function statusSecH(bid,tasks){let h="";
   if(isOpen(key,false))h+=`<div class="scbr">`+rows.map(x=>{const A=dInfo(x.c,s),dk=`d|${bid}|${x.tid}|${x.br}|${s}|s`;return `<div class="scr"><span>${esc(cellName(x.tid,x.br))}</span>${numH(dk,x.v,A,false)}</div>`+detOf(dk,A)}).join("")+`</div>`});
  return h||'<div class="empty">Chưa có dữ liệu.</div>'}
 /* thẻ 1 đợt nhận */
-function batchH(b){
- const a=agg(R.B[b.id]),o=isOpen("b|"+b.id,false);
- let h=`<div class="bc"><div class="bh"><div class="scl"><span class="scdate">입고 날짜 <b>${scD(b.date)}</b></span>${pTag(b.pid)}</div><div class="scrt"><span class="sctotal">총 <b>${a.total}</b></span>${chip("b|"+b.id,false,"","round")}</div></div>${cntH(a)}`;
- if(o){const tasks=tasksOf(b.id),ks="bs|"+b.id,kt="bt|"+b.id;
-  h+=`<div class="scsecs"><div class="scsec">${chip(ks,false,"Status","wide")}</div>${isOpen(ks,false)?`<div class="scsb">${statusSecH(b.id,tasks)}</div>`:""}`+
-   `<div class="scsec">${chip(kt,true,"Task","wide")}</div>${isOpen(kt,true)?`<div class="scsb">${tasks.map(([tid,arr])=>taskH(b.id,tid,arr)).join("")||'<div class="empty">Chưa có Task trong đợt này.</div>'}</div>`:""}</div>`}
+function batchH(b,badge){
+ const B=R.B[b.id],key="b|"+b.id,o=isOpen(key,false);
+ let h=`<div class="bc"><div class="bh"><button class="bhb" aria-expanded="${o}" onclick="scTg('${key}',false)"><span class="scl2"><span class="scrc${o?" on":""}"><i class="chv"></i></span><span class="scdate">입고 날짜 <b>${scD(b.date)}</b></span></span><span class="sctotal">입고 분량 <b>${B.total}</b></span></button></div>${badge||""}`;
+ if(o){const a=ovAgg([b.id]),tasks=tasksOf(b.id),ks="bs|"+b.id,kt="bt|"+b.id,sn=STS.reduce((s,x)=>s+a.sts[x],0);
+  h+=ovH(a)+`<div class="scsecs"><div class="scsec">${chip(ks,false,"Status","wide")}<span class="scpill">${sn} shots</span></div>${isOpen(ks,false)?`<div class="scsb">${statusSecH(b.id,tasks)}</div>`:""}`+
+   `<div class="scsec">${chip(kt,true,"Pipeline","wide")}</div>${isOpen(kt,true)?`<div class="scsb">${tasks.map(([tid,arr])=>taskH(b.id,tid,arr)).join("")||'<div class="empty">Chưa có Pipeline trong đợt này.</div>'}</div>`:""}</div>`}
  return h+`</div>`}
-/* nhóm theo quý */
-function qGroupH(q,A){const key="q|"+q.id,o=isOpen(key,true),a=sumAgg(A.map(b=>b.id));
- return `<div class="scq"><div class="scqh">${chip(key,true,"","round")}<span class="scqn"><b>${esc(q.name)}</b> <small>(${scD(q.start)} - ${scD(q.end)})</small></span><span class="scqr"><span class="scqs${q.locked?" lk":""}">${q.locked?"đã chốt":"đang mở"}</span>${scIb("pen","Sửa / chốt quý","scQEdit('"+q.id+"')","sm")}</span></div>`+
-  (o?`<div class="scqt">총 <b>${a.total}</b> · COUNTING <b>${a.cnt}</b> · MATTE COUNTING <b>${a.mc}</b></div>`+(A.map(batchH).join("")||'<div class="empty">Không có đợt nhận trong quý này.</div>'):"")+`</div>`}
 
+/* ---- Tổng quan (Pipeline + Status), tính tự động từ dữ liệu thật ---- */
+const SB=[{k:"fin",l:"fin"},{k:"wip",l:"wip"},{k:"nocg",l:"omit/nocg (work)"},{k:"hold",l:"omit/onhold (nowork)",no:1}];
+/* fin = FINISH · wip = WORK · omit/nocg (work) = OMIT (후) · omit/onhold (nowork) = OMIT (전) + ON HOLD */
+const sbVal=(s,k)=>k==="fin"?s.FINISH:k==="wip"?s.WORK:k==="nocg"?s["OMIT (후)"]:s["OMIT (전)"]+s["ON HOLD"];
+function scFm(){const C=SC.cfg;
+ if(!Array.isArray(C.tp)){const L=[];SC.tasks.forEach(t=>{const n=t.name.toUpperCase();
+   if(n==="ROTO")(t.br.length?t.br.map(b=>K(t.id,b.id)):[K(t.id,"_")]).forEach(k=>L.push(k));
+   else if(n==="COMP")t.br.forEach(b=>{if(/^(comp|remove)$/i.test(b.name))L.push(K(t.id,b.id))})});C.tp=L}
+ if(!Array.isArray(C.ts))C.ts=["fin","wip","nocg"];
+ return C}
+const okCell=k=>{const[t,b]=k.split("|"),x=scT(t);return !!x&&(b==="_"?!x.br.length:x.br.some(y=>y.id===b))};
+const inTp=k=>{const tp=scFm().tp;if(tp.includes(k))return true;const[t,b]=k.split("|");return b==="_"&&tp.some(x=>x.startsWith(t+"|"))};
+const cellIdx=k=>{const[t,b]=k.split("|"),ti=SC.tasks.findIndex(x=>x.id===t),x=scT(t),bi=x?x.br.findIndex(y=>y.id===b):0;return(ti<0?999:ti)*1000+(bi<0?0:bi)};
+const fmTxt=a=>(a.length?a.join(" + "):"chưa chọn mục nào");
+function ovAgg(ids){const a={shots:0,sts:Object.fromEntries(STS.map(s=>[s,0])),cells:{}};
+ ids.forEach(id=>{const b=R.B[id];if(!b)return;a.shots+=b.total;
+  for(const k in b.items){const c=b.items[k];STS.forEach(s=>a.sts[s]+=stat(c,s));a.cells[k]=(a.cells[k]||0)+cntOf(null,c)}});
+ return a}
+function ovH(a){const F=scFm(),keys=Object.keys(a.cells).sort((x,y)=>cellIdx(x)-cellIdx(y)),
+  tp=keys.filter(inTp).reduce((s,k)=>s+a.cells[k],0),ts=F.ts.reduce((s,k)=>s+sbVal(a.sts,k),0),
+  c=(l,v,cls)=>`<div class="ovc${cls?" "+cls:""}"><span>${l}</span><b>${v}</b></div>`,
+  tpn=F.tp.filter(okCell).sort((x,y)=>cellIdx(x)-cellIdx(y)).map(k=>esc(cellName(...k.split("|")))),
+  tsn=SB.filter(s=>F.ts.includes(s.k)).map(s=>s.l);
+ return `<div class="ov"><div class="ovl">Pipeline (số cut)</div>`+
+  (keys.length?`<div class="ovg">${keys.map(k=>c(esc(cellName(...k.split("|"))),a.cells[k],inTp(k)?"in":"")).join("")}</div>`:'<div class="empty">Chưa có pipeline.</div>')+
+  `<div class="ovt"><div><span>Total pipeline</span><b>${tp}</b></div><small>total = ${fmTxt(tpn)}</small></div>`+
+  `<div class="ovl">Status</div><div class="ovg">${SB.map(s=>c(s.l,sbVal(a.sts,s.k),s.no?"hold":"")).join("")}</div>`+
+  `<div class="ovt"><div><span>Total status</span><b>${ts}</b></div><small>total = ${fmTxt(tsn)}</small></div></div>`}
+
+/* ---- khu vực PROJECT ---- */
+const qOfB=id=>SC.quarters.find(q=>q.bids.includes(id));
+const lastD=A=>A.reduce((m,b)=>b.date>m?b.date:m,"");
+function qGroupH(q){const key="q|"+q.id,o=isOpen(key,false),
+  A=q.bids.map(id=>SC.batches.find(b=>b.id===id)).filter(b=>b&&R.B[b.id]).sort((x,y)=>y.date.localeCompare(x.date)),a=ovAgg(A.map(b=>b.id));
+ return `<div class="scq"><div class="scqh"><button class="scqb" aria-expanded="${o}" onclick="scTg('${key}',false)"><span class="scrc${o?" on":""}"><i class="chv"></i></span><span class="scqn"><b>${esc(q.name)}</b> <small>(${scD(q.start)} - ${scD(q.end)}) · ${A.length} đợt</small></span></button>${scIb("pen","Sửa quý","scQEdit('"+q.id+"')","sm")}</div>${ovH(a)}`+
+  (o?`<div class="scsh">Các đợt trong quý</div>`+(A.map(b=>batchH(b)).join("")||'<div class="empty">Không còn đợt nào trong quý.</div>'):"")+`</div>`}
+function projH(pid,A){const key="p|"+(pid||"_"),o=isOpen(key,false),a=ovAgg(A.map(b=>b.id)),pip=sbVal(a.sts,"fin")+sbVal(a.sts,"wip")+sbVal(a.sts,"nocg"),
+  inQ=new Set();SC.quarters.forEach(q=>q.bids.forEach(i=>inQ.add(i)));
+ const free=A.filter(b=>!inQ.has(b.id)).sort((x,y)=>y.date.localeCompare(x.date)),qs=SC.quarters.filter(q=>(q.pid||"")===pid).sort((x,y)=>y.start.localeCompare(x.start)),p=pById(pid);
+ let h=`<section class="scp" style="--c:${p?col(p.id):"var(--line)"}"><div class="scph">${pTag(pid)}<button class="scch scpm${o?" on":""}" aria-expanded="${o}" onclick="scTg('${key}',false)">${o?"Thu gọn":"Xem thêm"}<i class="chv"></i></button></div>`+
+  `<div class="scps"><div><small>Tổng shot đã nhận</small><b>${a.shots}</b></div><div><small>Tổng số pipeline</small><b>${pip}</b></div></div>`;
+ if(o)h+=`<div class="scsh">Đợt chưa chốt (${free.length})</div>`+(free.map(b=>batchH(b)).join("")||'<div class="empty">Không có đợt chưa chốt.</div>')+
+  `<div class="scsh">Quý đã chốt (${qs.length})</div>`+(qs.map(qGroupH).join("")||'<div class="empty">Chưa có quý nào được chốt.</div>');
+ return h+`</section>`}
+function projectsH(){const by={};SC.batches.forEach(b=>{if(R.B[b.id])(by[b.pid||""]=by[b.pid||""]||[]).push(b)});
+ return Object.keys(by).sort((x,y)=>lastD(by[y]).localeCompare(lastD(by[x]))).map(p=>projH(p,by[p])).join("")||'<div class="empty">Chưa có đợt nhận nào. Bấm + để thêm đợt nhận đầu tiên.</div>'}
+
+/* ---- khu vực LỌC ---- */
+const scL={pid:"",from:"",to:"",res:null,msg:""};
+const scLIds=c=>SC.batches.filter(b=>R.B[b.id]&&(c.pid==="_"?!b.pid:b.pid===c.pid)&&b.date>=c.from&&b.date<=c.to).sort((x,y)=>y.date.localeCompare(x.date));
+function filterH(){const leg=SC.batches.some(b=>!b.pid);if(!scL.pid)scL.pid=scDefP()||(leg?"_":"");
+ let h=`<div class="scfm"><div class="scfh"><b>Lọc đợt nhập</b><button class="btn scchot" onclick="scChot()">${svg("lock")} CHỐT</button></div>`+
+  `<label class="fl">Dự án<select id="scLP" onchange="scL.pid=this.value">${pOpts(scL.pid,leg)}</select></label>`+
+  `<div class="scfr"><label class="fl">Từ ngày<input type="date" id="scLF" value="${scL.from}" onchange="scL.from=this.value"></label><label class="fl">Đến ngày<input type="date" id="scLT" value="${scL.to}" onchange="scL.to=this.value"></label></div>`+
+  `<button class="btn scfind" onclick="scFind()">${svg("search")} Tìm</button>${scL.msg?`<div class="err">${esc(scL.msg)}</div>`:""}</div>`;
+ const c=scL.res;if(!c)return h;
+ const L=scLIds(c),free=L.filter(b=>!qOfB(b.id));
+ h+=`<div class="scsh">Kết quả: ${L.length} đợt · ${free.length} chưa chốt · ${L.length-free.length} đã thuộc quý</div>`;
+ if(!L.length)return h+'<div class="empty">Không có đợt nhận nào trong khoảng này.</div>';
+ return h+`<div class="bc"><div class="scqn"><b>Tổng ${L.length} đợt tìm được</b> <small>(${scD(c.from)} - ${scD(c.to)})</small></div>${ovH(ovAgg(L.map(b=>b.id)))}</div>`+
+  L.map(b=>{const q=qOfB(b.id);return batchH(b,`<div class="scbd${q?" lk":""}">${q?"Đã thuộc "+esc(q.name):"Chưa chốt"}</div>`)}).join("")}
+function scFind(){const p=$("scLP").value,f=$("scLF").value,t=$("scLT").value;scL.pid=p;scL.from=f;scL.to=t;scL.res=null;scL.msg="";
+ if(!p)scL.msg="Chọn dự án (nếu chưa có, hãy tạo ở trang Theo dự án).";
+ else if(!f||!t)scL.msg="Chọn đủ Từ ngày và Đến ngày.";
+ else if(t<f)scL.msg="Đến ngày không được trước Từ ngày.";
+ else scL.res={pid:p,from:f,to:t};
+ renderSC()}
+function scChot(){const c=scL.res;
+ if(!c){scL.msg="Hãy chọn dự án, khoảng ngày và bấm Tìm trước khi CHỐT.";return renderSC()}
+ if(!scLIds(c).length){scL.msg="Không có đợt nào trong khoảng này nên không tạo quý.";return renderSC()}
+ scOpen(`<h3>CHỐT quý</h3><div class="sub" style="margin:0 0 8px">${pTag(c.pid==="_"?"":c.pid)}</div><div class="add"><label>Tên quý <input id="qcN" placeholder="Ví dụ: Quý 3" style="width:160px"></label></div><div class="add"><label>Từ <input type="date" id="qcS" value="${c.from}" onchange="scChotList()"></label><label>đến <input type="date" id="qcE" value="${c.to}" onchange="scChotList()"></label></div><div id="scCl"></div><div class="err" id="scErr"></div><div class="acts"><button class="btn" id="qcOk" onclick="scChotOk()">Xác nhận chốt</button><button class="ghost" onclick="scClose()">Hủy</button></div>`);scChotList()}
+function scChotList(){const c=scL.res,s=$("qcS").value,e=$("qcE").value,o=$("scCl"),ok=$("qcOk");
+ if(!s||!e||e<s){o.innerHTML='<div class="err">Nhập khoảng ngày hợp lệ.</div>';ok.disabled=true;return}
+ const L=scLIds({pid:c.pid,from:s,to:e}),el=L.filter(b=>!qOfB(b.id)),bl=L.filter(b=>qOfB(b.id)),row=(b,x)=>`<div class="ev${x?" red":""}"><div class="r"><span>입고 날짜 <b>${scD(b.date)}</b>${x?` <span class="tag red">${esc(x.name)}</span>`:""}</span><span>입고 분량 <b>${R.B[b.id].total}</b></span></div></div>`;
+ o.innerHTML=`<div class="lbl">Sẽ được chốt (${el.length} đợt)</div>`+(el.map(b=>row(b)).join("")||'<div class="empty">Không có đợt nào đủ điều kiện.</div>')+
+  (bl.length?`<div class="lbl" style="color:var(--red)">Đã thuộc quý khác, sẽ bỏ qua (${bl.length} đợt)</div>`+bl.map(b=>row(b,qOfB(b.id))).join(""):"");
+ ok.disabled=!el.length}
+function scChotOk(){const c=scL.res,n=$("qcN").value.trim(),s=$("qcS").value,e=$("qcE").value;
+ if(!n)return errS("Nhập tên quý");if(!s||!e||e<s)return errS("Nhập khoảng ngày hợp lệ");
+ const el=scLIds({pid:c.pid,from:s,to:e}).filter(b=>!qOfB(b.id));if(!el.length)return errS("Không có đợt nào đủ điều kiện để chốt");
+ const pid=c.pid==="_"?"":c.pid;
+ if(SC.quarters.some(q=>(q.pid||"")===pid&&q.name.toLowerCase()===n.toLowerCase()))return errS("Dự án này đã có quý tên \""+n+"\". Hãy đặt tên khác.");
+ const q={id:"q_"+uid(),name:n,start:s,end:e,pid,bids:el.map(b=>b.id)};SC.quarters.push(q);save();
+ scF.view="project";scF.open["p|"+(pid||"_")]=true;scF.open["q|"+q.id]=false;scL.res=null;scL.msg="";scClose();renderSC()}
+function scQEdit(id){const q=SC.quarters.find(x=>x.id===id);if(!q)return;
+ scOpen(`<h3>Sửa quý</h3><div class="sub" style="margin:0 0 8px">${pTag(q.pid)}</div><div class="add"><label>Tên <input id="qEn" value="${esc(q.name)}" style="width:160px"></label></div><div class="add"><label>Từ <input type="date" id="qEs" value="${q.start}"></label><label>đến <input type="date" id="qEe" value="${q.end}"></label></div><div class="err" id="scErr"></div><div class="acts"><button class="btn" onclick="scQSave('${id}')">Lưu</button><button class="ghost" onclick="scQDel('${id}')">Xóa quý</button><button class="ghost" onclick="scClose()">Hủy</button></div>`)}
+function scQSave(id){const q=SC.quarters.find(x=>x.id===id),n=$("qEn").value.trim(),s=$("qEs").value,e=$("qEe").value;
+ if(!n||!s||!e||e<s)return errS("Nhập tên quý và khoảng ngày hợp lệ");
+ if(SC.quarters.some(x=>x.id!==id&&(x.pid||"")===(q.pid||"")&&x.name.toLowerCase()===n.toLowerCase()))return errS("Dự án này đã có quý tên \""+n+"\"");
+ q.name=n;q.start=s;q.end=e;save();scClose();renderSC()}
+function scQDel(id){const q=SC.quarters.find(x=>x.id===id);if(!confirm("Xóa "+q.name+"?\n\nCác đợt trong quý trở về danh sách chưa chốt. Dữ liệu từng đợt không bị xóa."))return;
+ SC.quarters=SC.quarters.filter(x=>x.id!==id);save();scClose();renderSC()}
+function scFmTp(k,on){const F=scFm();F.tp=F.tp.filter(x=>x!==k);if(on)F.tp.push(k);save();renderSC()}
+function scFmTs(k,on){const F=scFm();F.ts=F.ts.filter(x=>x!==k);if(on)F.ts.push(k);save();renderSC()}
+
+/* ---- trang chính ---- */
+function histH(){const bOf=id=>SC.batches.find(x=>x.id===id),leg=SC.batches.some(b=>!b.pid),
+  L2=SC.events.filter(e=>{const b=bOf(e.batchId);return b&&(!scF.hp||(scF.hp==="_"?!b.pid:b.pid===scF.hp))}).slice().reverse();
+ return `<div class="detail"><h3>History / 기록</h3><div class="add"><label>Dự án <select onchange="scF.hp=this.value;renderSC()"><option value="">Tất cả dự án</option>${pOpts(scF.hp,leg)}</select></label></div>`+(L2.map(e=>`<div class="ev${R.bad[e.id]?" red":""}"><div class="r"><span><span class="tag" style="margin:0">${TYL[e.type]}</span> <small>${fts(e.ts)}${e.edited?" · đã sửa":""}</small></span><span class="acts"><button class="ghost" onclick="scView('${e.id}')">View</button><button class="ghost" onclick="scEdit('${e.id}')">Edit</button><button class="ghost" onclick="scDel('${e.id}')">Delete</button></span></div><div>${esc(evSum(e))}</div>${R.bad[e.id]?`<div class="err" style="margin:4px 0 0">Không còn hiệu lực: ${esc(R.bad[e.id])}</div>`:""}</div>`).join("")||'<div class="empty">Chưa có thao tác nào.</div>')+`</div>`}
 function renderSC(){
  R=replay(SC.events);
- const inR=d=>(!scF.from||d>=scF.from)&&(!scF.to||d<=scF.to),bOf=id=>SC.batches.find(x=>x.id===id);
- const qs=scF.qsel.filter(id=>SC.quarters.some(q=>q.id===id));scF.qsel=qs;
- let bl=SC.batches.filter(b=>R.B[b.id]&&inR(b.date)&&pmatch(b)).sort((a,b)=>b.date.localeCompare(a.date));
- if(qs.length)bl=bl.filter(b=>{const q=qOf(b.date);return q&&qs.includes(q.id)});
- const badN=Object.keys(R.bad).length,fl=[];
- if(scF.pid)fl.push("Dự án: "+esc(scF.pid==="_"?"Chưa gán":pn(scF.pid)));
- if(scF.from||scF.to)fl.push("Ngày: "+(scD(scF.from)||"…")+" – "+(scD(scF.to)||"…"));
- if(qs.length)fl.push("Quý: "+qs.map(id=>esc(SC.quarters.find(q=>q.id===id).name)).join(" + "));
- let h=`<div class="sct"><div class="sctg">${scIb("plus","ADD · Thêm đợt nhận","scAdd()","p")}${scIb("ref","UPDATE · Cập nhật","scUpd()","p")}${scIb("clock","History / 기록","scF.hist=!scF.hist;renderSC()",scF.hist?"on":"")}</div><div class="sctg">${scIb("fil","Lọc · Quý","scFilter()",fl.length?"on dot":"")}${scIb("gear","Cài đặt","scCfg()")}</div></div>`;
- if(fl.length)h+=`<div class="scfc">${fl.map(x=>`<span class="tag">${x}</span>`).join("")}<button class="ghost" onclick="scFClear()">Xóa lọc</button></div>`;
+ const badN=Object.keys(R.bad).length;
+ let h=`<div class="sct"><div class="sctg">${scIb("plus","ADD · Thêm đợt nhận","scAdd()","p")}${scIb("ref","UPDATE · Cập nhật","scUpd()","p")}${scIb("clock","History / 기록","scF.hist=!scF.hist;renderSC()",scF.hist?"on":"")}</div><div class="sctg">${scIb("gear","Cài đặt","scCfg()")}</div></div>`;
  if(badN)h+=`<div class="err">Có ${badN} thao tác không còn hiệu lực (không tính vào số liệu). Xem trong History / 기록.</div>`;
- if(scF.hist){const L2=SC.events.filter(e=>{const b=bOf(e.batchId);return b&&inR(b.date)&&pmatch(b)}).slice().reverse();
-  h+=`<div class="detail"><h3>History / 기록</h3>`+(L2.map(e=>`<div class="ev${R.bad[e.id]?" red":""}"><div class="r"><span><span class="tag" style="margin:0">${TYL[e.type]}</span> <small>${fts(e.ts)}${e.edited?" · đã sửa":""}</small></span><span class="acts"><button class="ghost" onclick="scView('${e.id}')">View</button><button class="ghost" onclick="scEdit('${e.id}')">Edit</button><button class="ghost" onclick="scDel('${e.id}')">Delete</button></span></div><div>${esc(evSum(e))}</div>${R.bad[e.id]?`<div class="err" style="margin:4px 0 0">Không còn hiệu lực: ${esc(R.bad[e.id])}</div>`:""}</div>`).join("")||'<div class="empty">Chưa có thao tác nào.</div>')+`</div>`}
- else{
-  if(qs.length){const sel=SC.quarters.filter(q=>qs.includes(q.id)),a=sumAgg(bl.map(b=>b.id));
-   h+=`<div class="bc sctotc"><div class="bh"><b>Tổng ${sel.length} quý: ${sel.map(q=>esc(q.name)).join(" + ")}</b><span class="sctotal">총 <b>${a.total}</b></span></div>${aggH(a)}<div class="sctt">${Object.keys(a.tk).map(t=>esc(tName(t))+" <b>"+a.tk[t]+"</b>").join(" · ")}</div></div>`}
-  if(!SC.quarters.length)h+=bl.map(batchH).join("");
-  else{SC.quarters.slice().sort((x,y)=>y.start.localeCompare(x.start)).forEach(q=>{if(qs.length&&!qs.includes(q.id))return;
-    const A=bl.filter(b=>b.date>=q.start&&b.date<=q.end);if(A.length||qs.includes(q.id))h+=qGroupH(q,A)});
-   const out=bl.filter(b=>!qOf(b.date));
-   if(out.length&&!qs.length){const key="q|_out",o=isOpen(key,true);h+=`<div class="scq"><div class="scqh">${chip(key,true,"","round")}<span class="scqn"><b>Chưa thuộc quý nào</b></span></div>`+(o?out.map(batchH).join(""):"")+`</div>`}}
-  if(!bl.length)h+=`<div class="empty">${fl.length?"Không có đợt nhận phù hợp bộ lọc.":"Chưa có đợt nhận nào. Bấm + để thêm đợt nhận đầu tiên."}</div>`}
+ if(scF.hist)h+=histH();
+ else{const v=scF.view;
+  h+=`<div class="scseg" role="tablist"><button role="tab" aria-selected="${v==="project"}" onclick="scF.view='project';renderSC()">PROJECT</button><button role="tab" aria-selected="${v==="filter"}" onclick="scF.view='filter';renderSC()">${svg("search")} LỌC</button></div>`+(v==="filter"?filterH():projectsH())}
  $("sc").innerHTML=h}
-
 /* ---- commit có kiểm tra phụ thuộc ---- */
-function scLockMsg(list){const old={},nw={},ds=new Set();SC.events.forEach(e=>old[e.id]=e);list.forEach(e=>nw[e.id]=e);
- list.forEach(e=>{const o=old[e.id];if(!o||JSON.stringify(o)!==JSON.stringify(e)){ds.add(bDate(e.batchId));if(o)ds.add(bDate(o.batchId))}});
- SC.events.forEach(e=>{if(!nw[e.id])ds.add(bDate(e.batchId))});
- for(const d of ds){const q=qOf(d);if(q&&q.locked)return q.name+" ("+scD(q.start)+" - "+scD(q.end)+") đã chốt. Bấm ✎ ở tiêu đề quý để mở chốt trước khi thêm/sửa/xóa."}return""}
-function scCommit(list,ids,err){const lm=scLockMsg(list);if(lm){if(err)err(lm);else alert(lm);return false}
+function scCommit(list,ids,err){
  const R2=replay(list);
  for(const i of ids)if(R2.bad[i]){if(err)err(R2.bad[i]);return false}
  const nb=Object.keys(R2.bad).filter(i=>!R.bad[i]&&!ids.includes(i));
@@ -210,9 +285,9 @@ function scView(id){const e=SC.events.find(x=>x.id===id),kv=(k,v)=>v?`<div><b>${
  let h=`<h3>${TYL[e.type]}</h3>`+kv("ID",e.id)+kv("Thời gian",fts(e.ts))+kv("Đã sửa",e.edited?fts(e.edited):"")+kv("Dự án",pn(bPid(e.batchId)))+kv("입고 날짜",scD(bDate(e.batchId)));
  if(R.bad[id])h+=`<div class="err">Không còn hiệu lực: ${esc(R.bad[id])}</div>`;
  if(e.type==="add"){h+=kv("총",String(e.total));for(const k in e.items)h+=kv(cellName(...k.split("|")),String(e.items[k]))}
- if(e.type==="chg"){h+=kv("Status","WORK → "+e.status)+kv("Task",tName(e.tid));for(const b in e.parts){const p=e.parts[b];if(p.n)h+=kv(cellName(e.tid,b),p.n+" shot"+(p.codes.length?" · "+p.codes.join(", "):" · chưa định danh"))}}
+ if(e.type==="chg"){h+=kv("Status","WORK → "+e.status)+kv("Pipeline",tName(e.tid));for(const b in e.parts){const p=e.parts[b];if(p.n)h+=kv(cellName(e.tid,b),p.n+" shot"+(p.codes.length?" · "+p.codes.join(", "):" · chưa định danh"))}}
  if(e.type==="rechg"){const fr=R.from[id]||[];e.moves.forEach((m,i)=>h+=kv(m.code+" ("+cellName(m.tid,m.bid)+")",(fr[i]||"?")+" → "+e.to))}
- if(e.type==="assign")h+=kv("Task",cellName(e.tid,e.bid))+kv("Status",e.status)+kv("Shot Code",e.codes.join(", "));
+ if(e.type==="assign")h+=kv("Pipeline",cellName(e.tid,e.bid))+kv("Status",e.status)+kv("Shot Code",e.codes.join(", "));
  h+=kv("Link",e.link)+kv("Ngày Omit",scD(e.omit))+kv("Note",e.note)+`<div class="acts" style="margin-top:14px"><button class="btn" onclick="scClose()">Đóng</button></div>`;scOpen(h)}
 function scEdit(id){const e=SC.events.find(x=>x.id===id);if(e.type==="add")scAdd(e);else if(e.type==="assign")alert("Lần gán Shot Code không sửa trực tiếp. Hãy Delete rồi gán lại.");else scUpd(e)}
 
@@ -227,7 +302,7 @@ function scAdd(ev){const b=ev&&SC.batches.find(x=>x.id===ev.batchId);scEd=ev||nu
  SC.tasks.forEach(t=>aSum(t.id))}
 function scAddSave(){const d=$("aD").value,total=Math.floor(+$("aT").value||0);const pid=pv($("aP").value);if(!pid&&!(scEd&&!bPid(scEd.batchId)))return errS("Chọn dự án (nếu chưa có, hãy tạo ở trang Theo dự án)");if(!d)return errS("Chọn 입고 날짜");
  const items={};SC.tasks.forEach(t=>{const cb=$("aC_"+t.id);if(!cb||!cb.checked)return;fbr(t,scEd).forEach(b=>{const el=$("aN_"+t.id+"_"+b.id),n=Math.floor(+(el&&el.value)||0);if(n>0)items[K(t.id,b.id)]=n})});
- if(!total&&!Object.keys(items).length)return errS("Nhập 총 hoặc số lượng của ít nhất một Task");
+ if(!total&&!Object.keys(items).length)return errS("Nhập 총 hoặc số lượng của ít nhất một Pipeline");
  if(pid)SC.lastP=pid;const o={batchId:ensureBatch(d,pid).id,type:"add",total,items};
  if(scEd){const ne={...o,id:scEd.id,seq:scEd.seq,ts:scEd.ts,edited:new Date().toISOString()};scCommit(SC.events.map(e=>e.id===scEd.id?ne:e),[ne.id],errS)}
  else{const ne=mkEv(o);scCommit([...SC.events,ne],[ne.id],errS)}}
@@ -240,7 +315,7 @@ function fieldsH(s){let h="";if(s==="OMIT (후)")h+=`<input id="uL" placeholder=
 function chgH(B,bt){const items=B[bt.id].items,tids=[...new Set(Object.keys(items).map(k=>k.split("|")[0]))];
  let h=`<div class="add"><label>Status <select id="uS" onchange="scRe(1)"><option value="">— chọn —</option>${STS.map(s=>`<option>${s}</option>`).join("")}</select></label></div>`;
  if(!U.uS)return h;
- h+=`<div class="add"><label>Task <select id="uT" onchange="scRe(1)"><option value="">— chọn —</option>${tids.map(t=>`<option value="${t}">${esc(tName(t))}</option>`).join("")}</select></label></div>`;
+ h+=`<div class="add"><label>Pipeline <select id="uT" onchange="scRe(1)"><option value="">— chọn —</option>${tids.map(t=>`<option value="${t}">${esc(tName(t))}</option>`).join("")}</select></label></div>`;
  if(!U.uT||!tids.includes(U.uT))return h;
  const keys=Object.keys(items).filter(k=>k.startsWith(U.uT+"|")),multi=keys.length>1;
  if(multi)h+=`<div class="add"><label>Tổng số lượng <input type="number" min="0" id="uQ" oninput="scSum()" style="width:90px"></label><span class="red" id="uQs"></span></div>`;
@@ -276,7 +351,7 @@ function scUpSave(){grab();const B=baseB(),bt=selBt(B);if(!bt)return errS("Chưa
  const o={batchId:bt.id,link:U.uL||"",omit:U.uO||"",note:(U.uN||"").trim()};
  if((U.uS==="OMIT (후)"||U.uS==="OMIT (전)")&&!U.uO)return errS("Ngày Omit là bắt buộc");
  let evs=[];
- if(U.uM==="chg"){if(!U.uS||!U.uT)return errS("Chọn Status và Task");
+ if(U.uM==="chg"){if(!U.uS||!U.uT)return errS("Chọn Status và Pipeline");
   const keys=Object.keys(B[bt.id].items).filter(k=>k.startsWith(U.uT+"|")),parts={};let sum=0;
   for(const k of keys){const bid=k.split("|")[1],n=Math.floor(+U["uB_"+bid]||0),raw=parseRaw(U["uC_"+bid]),codes=[...new Set(raw)];
    if(raw.length!==codes.length)return errS("Shot Code bị trùng trong danh sách ("+cellName(U.uT,bid)+")");
@@ -298,47 +373,22 @@ function scUpSave(){grab();const B=baseB(),bt=selBt(B);if(!bt)return errS("Chưa
 
 /* ---- Cài đặt ---- */
 const scUsed=(tid,bid)=>SC.events.some(e=>(e.type==="add"&&Object.keys(e.items).some(k=>k.startsWith(tid+"|")&&(!bid||k.endsWith("|"+bid))))||((e.type==="chg"||e.type==="assign")&&e.tid===tid&&(!bid||(e.type==="chg"?e.parts[bid]&&e.parts[bid].n:e.bid===bid)))||(e.type==="rechg"&&e.moves.some(m=>m.tid===tid&&(!bid||m.bid===bid))));
-function scCfg(){let h=`<h3>Cài đặt Shot Counting</h3><h4>Task và nhánh nhỏ</h4><p class="sub" style="margin:0 0 8px">Tên Task tự chuyển IN HOA, nhánh nhỏ chữ thường. Xóa Task hoặc nhánh đã có dữ liệu chỉ ẩn khỏi form, dữ liệu và lịch sử được giữ nguyên.</p>`;
- SC.tasks.forEach(t=>{h+=`<div class="ev${t.hide?" fin":""}"><div class="add" style="margin:0"><button class="ghost" onclick="scMv('${t.id}',-1)" aria-label="Lên">▲</button><button class="ghost" onclick="scMv('${t.id}',1)" aria-label="Xuống">▼</button><input value="${esc(t.name)}" onchange="scRn('${t.id}','',this.value)" aria-label="Tên Task" style="font-weight:700;flex:1"><button class="ghost" onclick="scDelT('${t.id}')">${t.hide?"Hiện lại":"Xóa"}</button></div><div class="add" style="margin:6px 0 0">${t.br.map(b=>`<span class="brc${b.hide?" fin":""}"><button class="ghost" onclick="scMv('${t.id}',-1,'${b.id}')">◀</button><input value="${esc(b.name)}" onchange="scRn('${t.id}','${b.id}',this.value)" style="width:90px"><button class="ghost" onclick="scMv('${t.id}',1,'${b.id}')">▶</button><button class="ghost" onclick="scDelB('${t.id}','${b.id}')">${b.hide?"Hiện":"✕"}</button></span>`).join("")}<input id="nb_${t.id}" placeholder="+ nhánh nhỏ" style="width:110px"><button class="ghost" onclick="scAddB('${t.id}')">Thêm nhánh</button></div></div>`});
- h+=`<div class="add"><input id="nt" placeholder="Tên Task mới"><button class="btn" onclick="scAddT()">Thêm Task</button></div>`;
- h+=`<p class="sub" style="margin:14px 0 0">Quý (chốt quý, xem tổng nhiều quý): dùng nút Lọc. Sao lưu / khôi phục: dùng nút ⚙ ở đầu trang (đã gồm cả dữ liệu Shot Counting).</p><div class="acts" style="margin-top:14px"><button class="btn" onclick="scClose()">Xong</button></div>`;
+function scCfg(){let h=`<h3>Cài đặt Shot Counting</h3><h4>Pipeline và nhánh nhỏ</h4><p class="sub" style="margin:0 0 8px">Tên Pipeline tự chuyển IN HOA, nhánh nhỏ chữ thường. Xóa Pipeline hoặc nhánh đã có dữ liệu chỉ ẩn khỏi form, dữ liệu và lịch sử được giữ nguyên.</p>`;
+ SC.tasks.forEach(t=>{h+=`<div class="ev${t.hide?" fin":""}"><div class="add" style="margin:0"><button class="ghost" onclick="scMv('${t.id}',-1)" aria-label="Lên">▲</button><button class="ghost" onclick="scMv('${t.id}',1)" aria-label="Xuống">▼</button><input value="${esc(t.name)}" onchange="scRn('${t.id}','',this.value)" aria-label="Tên Pipeline" style="font-weight:700;flex:1"><button class="ghost" onclick="scDelT('${t.id}')">${t.hide?"Hiện lại":"Xóa"}</button></div><div class="add" style="margin:6px 0 0">${t.br.map(b=>`<span class="brc${b.hide?" fin":""}"><button class="ghost" onclick="scMv('${t.id}',-1,'${b.id}')">◀</button><input value="${esc(b.name)}" onchange="scRn('${t.id}','${b.id}',this.value)" style="width:90px"><button class="ghost" onclick="scMv('${t.id}',1,'${b.id}')">▶</button><button class="ghost" onclick="scDelB('${t.id}','${b.id}')">${b.hide?"Hiện":"✕"}</button></span>`).join("")}<input id="nb_${t.id}" placeholder="+ nhánh nhỏ" style="width:110px"><button class="ghost" onclick="scAddB('${t.id}')">Thêm nhánh</button></div></div>`});
+ h+=`<div class="add"><input id="nt" placeholder="Tên Pipeline mới"><button class="btn" onclick="scAddT()">Thêm Pipeline</button></div>`;
+ {const F=scFm();h+=`<h4>Công thức Total</h4><p class="sub" style="margin:0 0 8px">Tick các mục được cộng vào Total ở phần Tổng quan (đợt, quý, kết quả lọc). Pipeline hoặc nhánh mới thêm sẽ chưa được tick.</p><div class="lbl" style="margin-top:4px">Total pipeline =</div>`;
+ SC.tasks.forEach(t=>{(t.br.length?t.br.map(b=>K(t.id,b.id)):[K(t.id,"_")]).forEach(k=>{const[x,y]=k.split("|");h+=`<label class="chk"><input type="checkbox" ${F.tp.includes(k)?"checked":""} onchange="scFmTp('${k}',this.checked)"> <b>${esc(cellName(x,y))}</b>${t.hide?' <span class="tag">đã ẩn</span>':""}</label>`})});
+ h+=`<div class="lbl">Total status =</div>`+SB.map(x=>`<label class="chk"><input type="checkbox" ${F.ts.includes(x.k)?"checked":""} onchange="scFmTs('${x.k}',this.checked)"> <b>${x.l}</b>${x.no?' <span class="tag">không tính vào count</span>':""}</label>`).join("")}
+ h+=`<p class="sub" style="margin:14px 0 0">Chốt quý: dùng tab LỌC. Sao lưu / khôi phục: dùng nút ⚙ ở đầu trang (đã gồm cả dữ liệu Shot Counting).</p><div class="acts" style="margin-top:14px"><button class="btn" onclick="scClose()">Xong</button></div>`;
  scOpen(h)}
 const scAfter=()=>{save();scCfg();renderSC()};
 function scRn(tid,bid,v){v=v.trim();if(!v)return scCfg();const t=scT(tid);if(bid)t.br.find(b=>b.id===bid).name=v.toLowerCase();else t.name=v.toUpperCase();scAfter()}
 function scMv(tid,d,bid){const a=bid?scT(tid).br:SC.tasks,i=a.findIndex(x=>x.id===(bid||tid)),j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];scAfter()}
-function scDelT(tid){const t=scT(tid);if(t.hide){t.hide=false}else if(scUsed(tid)){if(!confirm("Task "+t.name+" đã có dữ liệu. Chỉ ẩn khỏi form Add/Update, dữ liệu và lịch sử được giữ nguyên. Tiếp tục?"))return;t.hide=true}else SC.tasks=SC.tasks.filter(x=>x.id!==tid);scAfter()}
+function scDelT(tid){const t=scT(tid);if(t.hide){t.hide=false}else if(scUsed(tid)){if(!confirm("Pipeline "+t.name+" đã có dữ liệu. Chỉ ẩn khỏi form Add/Update, dữ liệu và lịch sử được giữ nguyên. Tiếp tục?"))return;t.hide=true}else SC.tasks=SC.tasks.filter(x=>x.id!==tid);scAfter()}
 function scDelB(tid,bid){const t=scT(tid),b=t.br.find(x=>x.id===bid);if(b.hide){b.hide=false}else if(scUsed(tid,bid)){if(!confirm("Nhánh "+b.name+" đã có dữ liệu. Chỉ ẩn khỏi form, dữ liệu và lịch sử được giữ nguyên. Tiếp tục?"))return;b.hide=true}else t.br=t.br.filter(x=>x.id!==bid);scAfter()}
 function scAddT(){const v=$("nt").value.trim().toUpperCase();if(!v)return;SC.tasks.push({id:"t_"+uid(),name:v,br:[]});scAfter()}
 function scAddB(tid){const v=$("nb_"+tid).value.trim().toLowerCase();if(!v)return;scT(tid).br.push({id:"b_"+uid(),name:v});scAfter()}
-/* ---- LỌC & QUÝ ---- */
-function scFilter(){const leg=SC.batches.some(b=>!b.pid),Q=SC.quarters.slice().sort((a,b)=>b.start.localeCompare(a.start)),rg=q=>scD(q.start)+" - "+scD(q.end);
- scOpen(`<h3>Lọc</h3><div class="add"><label>Dự án <select onchange="scF.pid=this.value;renderSC()"><option value="">Tất cả dự án</option>${pOpts(scF.pid,leg)}</select></label></div>
- <div class="add"><label>Từ ngày <input type="date" value="${scF.from}" onchange="scF.from=this.value;renderSC()"></label><label>đến ngày <input type="date" value="${scF.to}" onchange="scF.to=this.value;renderSC()"></label></div>
- <h4>1 · Chốt quý</h4><p class="sub" style="margin:0 0 8px">Đặt khoảng ngày cho quý, rồi bấm ✎ để chốt. Quý đã chốt không cho thêm/sửa/xóa ADD, UPDATE có 입고 날짜 trong khoảng đó.</p>`+
- (Q.map(q=>`<div class="ev"><div class="r"><span><b>${esc(q.name)}</b> <span class="tag">${rg(q)}</span> <span class="tag${q.locked?" ok":""}">${q.locked?"đã chốt":"đang mở"}</span></span>${scIb("pen","Sửa / chốt quý","scQEdit('"+q.id+"',1)","sm")}</div></div>`).join("")||'<div class="empty">Chưa có quý nào.</div>')+
- `<div class="add"><input id="qn" placeholder="Tên quý, ví dụ Q1" style="width:120px"><input type="date" id="qs"><input type="date" id="qe"><button class="btn" onclick="scQAdd()">Thêm quý</button></div>
- <h4>2 · Xem tổng nhiều quý</h4><p class="sub" style="margin:0 0 8px">Tick các quý cần xem: danh sách chính chỉ hiện các quý đó, kèm thẻ tổng cộng.</p>`+
- (Q.map(q=>`<label class="chk"><input type="checkbox" ${scF.qsel.includes(q.id)?"checked":""} onchange="scQSel('${q.id}',this.checked)"> <b>${esc(q.name)}</b> <span class="tag">${rg(q)}</span></label>`).join("")||'<div class="empty">Chưa có quý nào.</div>')+
- `<div class="acts" style="margin-top:14px"><button class="ghost" onclick="scFClear(1)">Xóa lọc</button><button class="btn" onclick="scClose()">Xong</button></div>`)}
-function scFClear(m){scF.pid="";scF.from=scF.to="";scF.qsel=[];renderSC();if(m)scFilter()}
-function scQSel(id,on){scF.qsel=scF.qsel.filter(x=>x!==id);if(on)scF.qsel.push(id);renderSC()}
-const scQBack=f=>f?scFilter():scClose();
-function scQAdd(){const n=$("qn").value.trim(),st=$("qs").value,e=$("qe").value;
- if(!n||!st||!e||e<st)return alert("Nhập tên quý, ngày bắt đầu và ngày kết thúc (kết thúc không trước bắt đầu).");
- const ov=qOver(st,e);if(ov)return alert("Khoảng ngày trùng với "+ov.name+" ("+scD(ov.start)+" - "+scD(ov.end)+").");
- SC.quarters.push({id:"q_"+uid(),name:n,start:st,end:e,locked:false});save();renderSC();scFilter()}
-function scQEdit(id,f){const q=SC.quarters.find(x=>x.id===id);f=f?1:0;
- if(q.locked)return scOpen(`<h3>${esc(q.name)} · đã chốt</h3><p class="sub">${scD(q.start)} - ${scD(q.end)}. Mở chốt để sửa tên/khoảng ngày hoặc thêm/sửa/xóa dữ liệu trong quý này.</p><div class="acts"><button class="btn" onclick="scQLock('${id}',${f})">Mở chốt</button><button class="ghost" onclick="scQBack(${f})">Đóng</button></div>`);
- scOpen(`<h3>Sửa quý</h3><div class="add"><label>Tên <input id="qEn" value="${esc(q.name)}" style="width:120px"></label></div><div class="add"><label>Từ <input type="date" id="qEs" value="${q.start}"></label><label>đến <input type="date" id="qEe" value="${q.end}"></label></div><div class="err" id="scErr"></div><div class="acts"><button class="btn" onclick="scQSave('${id}',${f})">Lưu</button><button class="btn" onclick="scQSave('${id}',${f},1)">Chốt quý</button><button class="ghost" onclick="scQDel('${id}',${f})">Xóa quý</button><button class="ghost" onclick="scQBack(${f})">Hủy</button></div>`)}
-function scQSave(id,f,lock){const q=SC.quarters.find(x=>x.id===id),n=$("qEn").value.trim(),st=$("qEs").value,e=$("qEe").value;
- if(!n||!st||!e||e<st)return errS("Nhập tên quý và khoảng ngày hợp lệ");
- const ov=qOver(st,e,id);if(ov)return errS("Khoảng ngày trùng với "+ov.name+" ("+scD(ov.start)+" - "+scD(ov.end)+")");
- if(lock&&!confirm("Chốt "+n+" ("+scD(st)+" - "+scD(e)+")?\n\nSau khi chốt, không thể thêm/sửa/xóa ADD, UPDATE có 입고 날짜 trong khoảng này. Có thể mở chốt lại bằng nút ✎."))return;
- q.name=n;q.start=st;q.end=e;if(lock)q.locked=true;save();renderSC();scQBack(f)}
-function scQLock(id,f){SC.quarters.find(x=>x.id===id).locked=false;save();renderSC();scQBack(f)}
-function scQDel(id,f){const q=SC.quarters.find(x=>x.id===id);if(!confirm("Xóa "+q.name+"? Dữ liệu đợt nhận không bị xóa, chỉ bỏ nhóm quý."))return;
- SC.quarters=SC.quarters.filter(x=>x.id!==id);scF.qsel=scF.qsel.filter(x=>x!==id);save();renderSC();scQBack(f)}
-Object.assign(window,{scAdd,scUpd,scCfg,scClose,scView,scEdit,scDel,scAddSave,scUpSave,scRe,scSum,scCheck,aSum,scRn,scMv,scDelT,scDelB,scAddT,scAddB,scTg,scPick,scFilter,scFClear,scQSel,scQAdd,scQEdit,scQSave,scQLock,scQDel,scQBack,renderSC});
+Object.assign(window,{scAdd,scUpd,scCfg,scClose,scView,scEdit,scDel,scAddSave,scUpSave,scRe,scSum,scCheck,aSum,scRn,scMv,scDelT,scDelB,scAddT,scAddB,scTg,scPick,scFind,scChot,scChotList,scChotOk,scQEdit,scQSave,scQDel,scFmTp,scFmTs,renderSC});
 
 const SC_MODAL='<div class="bg" id="scm" hidden onclick="if(event.target===this)scClose()"><div class="scs" id="scmb" role="dialog" aria-label="Shot Counting"></div></div>';
 App.register({

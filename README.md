@@ -21,7 +21,7 @@ pwa8/
 ## Thêm một chức năng mới
 1. Tạo thư mục `modules/ten-chuc-nang/` với `ten-chuc-nang.js` (và `.css` nếu cần). Bắt đầu từ `modules/_template.js`.
 2. Thêm 1 dòng vào `modules/index.js`.
-3. (Tuỳ chọn) thêm đường dẫn file vào danh sách `FILES` trong `sw.js` và đổi số `V` (hauky-v9 → v10) để app dùng offline được ngay từ lần mở đầu.
+3. (Tuỳ chọn) thêm đường dẫn file vào danh sách `FILES` trong `sw.js` và đổi số `V` (hauky-v11 → v12) để app dùng offline được ngay từ lần mở đầu.
 
 Không cần sửa `index.html`, `core/app.js`, `core/modules.js` hay module khác.
 
@@ -34,9 +34,15 @@ Không cần sửa `index.html`, `core/app.js`, `core/modules.js` hay module kh�
 
 Nếu module nạp lỗi, app hiện một dòng cảnh báo đỏ phía trên thanh tab và ghi chi tiết trong Console (F12).
 
-## Quy tắc tính Counting
+## Quy tắc Shot Counting
+- Giao diện có 2 khu vực: **PROJECT** (mỗi dự án một thẻ, nút Xem thêm mở các đợt chưa chốt và các Quý đã chốt) và **LỌC** (chọn dự án + Từ ngày + Đến ngày → Tìm → CHỐT thành Quý).
 - Count của một status = WORK + FINISH + OMIT (후). Không tính OMIT (전) và ON HOLD.
-- COUNTING = tổng count của các task, trừ MATTE. MATTE COUNTING = count của task MATTE (cùng quy tắc status).
+- Ánh xạ Status trong phần Tổng quan: **fin** = FINISH · **wip** = WORK · **omit/nocg (work)** = OMIT (후) · **omit/onhold (nowork)** = OMIT (전) + ON HOLD (chỉ ghi nhận).
+- Số ở từng pipeline trong Tổng quan = count của ô đó (WORK + FINISH + OMIT 후).
+- **Total pipeline** và **Total status** do công thức quyết định, chỉnh ở ⚙ Cài đặt → Công thức Total. Mặc định: Total pipeline = COMP/comp + COMP/remove + ROTO; Total status = fin + wip + omit/nocg (work).
+- Thẻ Project: "Tổng shot đã nhận" = tổng 입고 분량 của mọi đợt; "Tổng số pipeline" = fin + wip + omit/nocg (work) của mọi đợt.
+- Quý lưu trong `S.sc.quarters` dạng `{id, name, start, end, pid, bids:[id đợt]}`. Quý cũ (khoảng ngày chung) được tự chuyển sang dạng này khi mở app. Chốt quý không đổi dữ liệu gốc của đợt; sửa UPDATE trong đợt thì tổng quan quý tự cập nhật. Xóa quý chỉ đưa các đợt về "chưa chốt".
+- Cấu hình công thức lưu ở `S.sc.cfg` (`tp`: các ô tính vào Total pipeline, `ts`: các status tính vào Total status).
 
 ## Cài lên điện thoại Android (GitHub Pages)
 1. Đưa toàn bộ nội dung app lên repo GitHub. Nên để `index.html` ở gốc repo (hoặc để nguyên thư mục `pwa8/`, khi đó đường dẫn là `.../ten-repo/pwa8/`).
